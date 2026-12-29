@@ -1,0 +1,166 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  PARTNER
+  ADMIN
+}
+
+enum PartnerStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum ClientStatus {
+  ACTIVE
+  REVOKED
+}
+
+enum OutboxStatus {
+  QUEUED
+  DELIVERED
+  FAILED
+}
+
+model Partner {
+  id          String        @id @default(cuid())
+  name        String
+  slug        String        @unique
+  sector      String        @default("Fintech")
+  status      PartnerStatus @default(ACTIVE)
+  rateLimitPm Int           @default(120)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  users       User[]
+  apiClients  ApiClient[]
+  auditLogs   AuditLog[]
+  usageEvents UsageEvent[]
+}
+
+model User {
+  id              String   @id @default(cuid())
+  email           String   @unique
+  passwordHash    String
+  fullName        String
+  role            UserRole @default(PARTNER)
+  partnerId       String
+  partner         Partner  @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  termsAcceptedAt DateTime
+  termsVersion    String
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([partnerId])
+}
+
+model ApiClient {
+  id           String       @id @default(cuid())
+  clientId     String       @unique
+  secretHash   String
+  name         String
+  scopesJson   String       @db.Text
+  status       ClientStatus @default(ACTIVE)
+  lastUsedAt   DateTime?
+  partnerId    String
+  partner      Partner      @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  cibaRequests CibaRequest[]
+
+  @@index([partnerId])
+}
+
+model CibaRequest {
+  id          String    @id @default(cuid())
+  authReqId   String    @unique
+  clientId    String
+  client      ApiClient @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  msisdnHash  String
+  scope       String
+  consumed    Boolean   @default(false)
+  expiresAt   DateTime
+  createdAt   DateTime  @default(now())
+
+  @@index([authReqId])
+}
+
+model MockSubscriber {
+  id                  String    @id @default(cuid())
+  label               String
+  scenarioNote        String
+  msisdnHash          String    @unique
+  msisdnMasked        String
+  networkSessionMatch Boolean   @default(true)
+  lastSimSwapAt       DateTime?
+  recycledAt          DateTime?
+  activatedAt         DateTime
+  contractActive      Boolean   @default(true)
+  hasStkApplet        Boolean   @default(false)
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+}
+
+model AuditLog {
+  id            String   @id @default(cuid())
+  correlationId String
+  partnerId     String?
+  partner       Partner? @relation(fields: [partnerId], references: [id], onDelete: SetNull)
+  actorType     String
+  actorId       String
+  action        String
+  endpoint      String
+  msisdnHash    String?
+  msisdnMasked  String?
+  outcome       String
+  statusCode    Int
+  riskScore     Int?
+  decision      String?
+  latencyMs     Int
+  environment   String   @default("sandbox")
+  metadataJson  String?  @db.Text
+  createdAt     DateTime @default(now())
+
+  @@index([partnerId, createdAt])
+  @@index([createdAt])
+  @@index([correlationId])
+}
+
+model UsageEvent {
+  id        String   @id @default(cuid())
+  partnerId String
+  partner   Partner  @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  clientId  String
+  endpoint  String
+  units     Int      @default(1)
+  billable  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  @@index([partnerId, createdAt])
+  @@index([endpoint, createdAt])
+}
+
+model FraudSignalOutbox {
+  id           String       @id @default(cuid())
+  eventType    String
+  partnerId    String?
+  msisdnHash   String
+  riskScore    Int
+  decision     String
+  payloadJson  String       @db.Text
+  status       OutboxStatus @default(QUEUED)
+  attempts     Int          @default(0)
+  lastError    String?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  @@index([status, createdAt])
+}

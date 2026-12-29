@@ -1,0 +1,185 @@
+openapi: 3.1.0
+info:
+  title: OpenGate NaaS Fraud And Silent-Auth Layer
+  version: 2.0.0
+  description: |
+    Standardised GSMA Open Gateway / CAMARA-aligned APIs exposing silent number
+    verification, SIM swap detection, number recycling, and KYC tenure checks
+    behind an OAuth 2.0 / OIDC CIBA gateway with append-only privacy-first auditing.
+servers:
+  - url: http://localhost:3000
+    description: Local Sandbox Gateway
+paths:
+  /oauth/bc-authorize:
+    post:
+      summary: Initiate OIDC CIBA Back-Channel Silent Auth
+      description: Creates a back-channel silent authentication request without sending an SMS OTP.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [client_id, client_secret, login_hint, scope]
+              properties:
+                client_id:
+                  type: string
+                client_secret:
+                  type: string
+                login_hint:
+                  type: string
+                  example: "tel:+263771234101"
+                scope:
+                  type: string
+                  example: "openid number-verification:verify:read"
+      responses:
+        "200":
+          description: Back-channel request accepted
+  /oauth/token:
+    post:
+      summary: Issue Scoped Partner Access Token
+      description: Supports grant_type client_credentials and urn:openid:params:grant-type:ciba.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [grant_type, client_id, client_secret]
+              properties:
+                grant_type:
+                  type: string
+                  enum: [client_credentials, urn:openid:params:grant-type:ciba]
+                client_id:
+                  type: string
+                client_secret:
+                  type: string
+                scope:
+                  type: string
+                auth_req_id:
+                  type: string
+      responses:
+        "200":
+          description: Scoped JWT issued
+        "401":
+          description: Invalid or suspended client credentials
+  /number-verification/v2/verify:
+    post:
+      summary: Silent Number Verification
+      security:
+        - bearerAuth: [number-verification:verify:read]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                phoneNumber:
+                  type: string
+                  example: "+263771234101"
+                hashedPhoneNumber:
+                  type: string
+                  description: Lowercase hex SHA-256 of E.164 phoneNumber
+      responses:
+        "200":
+          description: Verification outcome
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [devicePhoneNumberVerified]
+                properties:
+                  devicePhoneNumberVerified:
+                    type: boolean
+  /sim-swap/v2/check:
+    post:
+      summary: SIM Swap Check
+      security:
+        - bearerAuth: [sim-swap:check]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phoneNumber]
+              properties:
+                phoneNumber:
+                  type: string
+                  example: "+263771234102"
+                maxAge:
+                  type: integer
+                  minimum: 1
+                  maximum: 2400
+                  default: 240
+      responses:
+        "200":
+          description: SIM swap boolean over maxAge window
+  /sim-swap/v2/retrieve-date:
+    post:
+      summary: Retrieve Latest SIM Swap Date
+      security:
+        - bearerAuth: [sim-swap:retrieve-date]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phoneNumber]
+              properties:
+                phoneNumber:
+                  type: string
+                  example: "+263771234102"
+      responses:
+        "200":
+          description: ISO-8601 timestamp of latest SIM swap or null
+  /number-recycling/v1/check:
+    post:
+      summary: Number Recycling Check
+      security:
+        - bearerAuth: [number-recycling:check]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phoneNumber, referenceDate]
+              properties:
+                phoneNumber:
+                  type: string
+                referenceDate:
+                  type: string
+                  format: date
+      responses:
+        "200":
+          description: Whether subscriber changed since referenceDate
+  /kyc-tenure/v1/check:
+    post:
+      summary: KYC Tenure Check
+      security:
+        - bearerAuth: [kyc-tenure:check]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phoneNumber, tenureDate]
+              properties:
+                phoneNumber:
+                  type: string
+                tenureDate:
+                  type: string
+                  format: date
+      responses:
+        "200":
+          description: Tenure boolean check and advisory risk score
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
